@@ -1,0 +1,40 @@
+# Compila o sketch do ESP32-C3 na nuvem a cada edicao feita pelo celular.
+# Uso: repositorio PRIVADO no GitHub com o arquivo .ino na raiz.
+# Edite o .ino pelo app/site do GitHub no iPhone, aguarde esta acao
+# terminar (aba Actions), baixe o artefato "firmware-esp32" (.bin)
+# e envie em http://192.168.50.1/atualizar conectado na "wifi gratis".
+# As senhas NAO ficam no codigo: cadastre em Settings > Secrets and
+# variables > Actions os segredos INTERNET_SENHA e SENHA_ATUALIZACAO.
+name: Compilar ESP32-C3
+on:
+  push:
+    paths: ["**.ino"]
+  workflow_dispatch:
+jobs:
+  compilar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Injetar senhas dos segredos
+        env:
+          INTERNET_SENHA: ${{ secrets.INTERNET_SENHA }}
+          SENHA_ATUALIZACAO: ${{ secrets.SENHA_ATUALIZACAO }}
+        run: |
+          sed -i "s|COLOQUE_AQUI_A_SENHA_DA_REDE_DE_INTERNET|$INTERNET_SENHA|" *.ino
+          sed -i "s|COLOQUE_AQUI_UMA_SENHA_DE_ATUALIZACAO|$SENHA_ATUALIZACAO|" *.ino
+      - name: Instalar Arduino CLI e pacote ESP32 4.0.0
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/arduino/arduino-cli/master/install.sh | sh
+          ./bin/arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          ./bin/arduino-cli core install esp32:esp32@4.0.0 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+      - name: Compilar
+        run: |
+          SKETCH=$(ls *.ino | head -1)
+          NOME="${SKETCH%.ino}"
+          mkdir -p "$NOME" && mv "$SKETCH" "$NOME/$SKETCH"
+          ./bin/arduino-cli compile --fqbn "esp32:esp32:nologo_esp32c3_super_mini:PartitionScheme=minimal" --output-dir build "$NOME"
+          cp build/*.ino.bin firmware.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware-esp32
+          path: firmware.bin
